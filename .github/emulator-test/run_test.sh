@@ -150,33 +150,51 @@ snap 4-after-refusal
 if question_shown 4-after-refusal; then note "INFO  the question came up at once for the name-only app"; else note "INFO  no question on screen for the name-only app"; fi
 
 # ---- 5. A touch right after the question comes back to the front
-note "---- 5. A touch on Allow right after the question comes back to the front"
+note "---- 5. A touch right after the question comes back to the front"
 SECOND="com.example.spooftest.second"
+
+# early_touch <x> <y>: opens the notification shade over the question, closes it and touches at
+# once. Prints how many ms passed on the device from closing the shade to the end of the touch.
+early_touch() {
+    adb shell cmd statusbar expand-notifications
+    sleep 3
+    adb shell "s=\$(date +%s%N); cmd statusbar collapse; input tap $1 $2; e=\$(date +%s%N); echo \$(( (e - s) / 1000000 ))" | tr -d '\r' | tail -1
+}
+
 adb install -r "$DIR/claim-second.apk" >/dev/null
 check "second app is not allowed yet" "RESULT_DENIED" "$(probe "$SECOND")"
 open_settings
 sleep 3
 snap 5-question
-if question_shown 5-question && python3 "$UI" has "$REPORT/5-question.xml" "Package: $SECOND"         && button="$(python3 "$UI" button "$REPORT/5-question.xml" "Allow")"; then
-    read -r x y enabled <<< "$button"
-    note "INFO  Allow before the notification shade is opened: enabled=$enabled"
-    # The shade takes the question out of the front without pausing its activity
-    adb shell cmd statusbar expand-notifications
-    sleep 3
-    started="$(date +%s%N)"
-    adb shell "cmd statusbar collapse; input tap $x $y"
-    elapsed_ms="$(( ($(date +%s%N) - started) / 1000000 ))"
+if question_shown 5-question && python3 "$UI" has "$REPORT/5-question.xml" "Package: $SECOND" \
+        && allow="$(python3 "$UI" button "$REPORT/5-question.xml" "Allow")" \
+        && deny="$(python3 "$UI" button "$REPORT/5-question.xml" "Deny")"; then
+    read -r allow_x allow_y allow_enabled <<< "$allow"
+    read -r deny_x deny_y _ <<< "$deny"
+    note "INFO  Allow before the shade is opened: enabled=$allow_enabled"
+
+    elapsed="$(early_touch "$allow_x" "$allow_y")"
     sleep 1
-    snap 5-after-early-touch
-    if question_shown 5-after-early-touch; then
-        note "PASS  a touch on Allow ${elapsed_ms} ms at most after the shade closed did nothing"
-        sleep 3
-        answer 5-question-later Allow "$SECOND"
-        check "second app allowed by a later touch" "RESULT_OK" "$(probe "$SECOND")"
-    elif [ "$elapsed_ms" -lt 1400 ]; then
-        note "FAIL  a touch on Allow within ${elapsed_ms} ms after the shade closed was taken"; FAILED=1
+    snap 5-after-early-allow
+    if question_shown 5-after-early-allow; then
+        note "INFO  a touch on Allow that ended ${elapsed} ms after the shade closed did nothing"
+        # The control: Deny has no delay, so the same early touch on it must be taken. Without
+        # it, a touch that never reached the question would pass for a touch that was refused.
+        elapsed_deny="$(early_touch "$deny_x" "$deny_y")"
+        sleep 2
+        snap 5-after-early-deny
+        if question_shown 5-after-early-deny; then
+            note "INFO  inconclusive: the same early touch on Deny (${elapsed_deny} ms) did nothing either, so early touches do not reach the question here"
+        elif [ "${elapsed:-9999}" -lt 1500 ]; then
+            note "PASS  an early touch reaches the question (Deny after ${elapsed_deny} ms was taken), and Allow after ${elapsed} ms was not"
+        else
+            note "INFO  inconclusive: the touch on Allow only ended after ${elapsed} ms"
+        fi
+        check "second app is denied" "RESULT_DENIED" "$(probe "$SECOND")"
+    elif [ "${elapsed:-9999}" -lt 1400 ]; then
+        note "FAIL  a touch on Allow that ended ${elapsed} ms after the shade closed was taken"; FAILED=1
     else
-        note "INFO  inconclusive: the touch came ${elapsed_ms} ms at most after the shade closed and was taken"
+        note "INFO  inconclusive: the touch on Allow only ended after ${elapsed} ms and was taken"
     fi
 else
     note "FAIL  5-question: the question for $SECOND is not on screen"; FAILED=1
