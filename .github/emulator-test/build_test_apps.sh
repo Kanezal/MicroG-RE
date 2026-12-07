@@ -34,3 +34,4 @@ build_apk() {
 build_apk claim-key1 AndroidManifest-claim.xml com.example.spooftest key1
 build_apk claim-key2 AndroidManifest-claim.xml com.example.spooftest key2
 build_apk name-only AndroidManifest-plain.xml com.example.spooftest.youtube key1
+build_apk claim-second AndroidManifest-claim.xml com.example.spooftest.second key1

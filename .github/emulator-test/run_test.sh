@@ -149,8 +149,41 @@ sleep 5
 snap 4-after-refusal
 if question_shown 4-after-refusal; then note "INFO  the question came up at once for the name-only app"; else note "INFO  no question on screen for the name-only app"; fi
 
-# ---- 5. Crashes
-note "---- 5. Crashes of microG during the run"
+# ---- 5. A touch right after the question comes back to the front
+note "---- 5. A touch on Allow right after the question comes back to the front"
+SECOND="com.example.spooftest.second"
+adb install -r "$DIR/claim-second.apk" >/dev/null
+check "second app is not allowed yet" "RESULT_DENIED" "$(probe "$SECOND")"
+open_settings
+sleep 3
+snap 5-question
+if question_shown 5-question && python3 "$UI" has "$REPORT/5-question.xml" "Package: $SECOND"         && button="$(python3 "$UI" button "$REPORT/5-question.xml" "Allow")"; then
+    read -r x y enabled <<< "$button"
+    note "INFO  Allow before the notification shade is opened: enabled=$enabled"
+    # The shade takes the question out of the front without pausing its activity
+    adb shell cmd statusbar expand-notifications
+    sleep 3
+    started="$(date +%s%N)"
+    adb shell "cmd statusbar collapse; input tap $x $y"
+    elapsed_ms="$(( ($(date +%s%N) - started) / 1000000 ))"
+    sleep 1
+    snap 5-after-early-touch
+    if question_shown 5-after-early-touch; then
+        note "PASS  a touch on Allow ${elapsed_ms} ms at most after the shade closed did nothing"
+        sleep 3
+        answer 5-question-later Allow "$SECOND"
+        check "second app allowed by a later touch" "RESULT_OK" "$(probe "$SECOND")"
+    elif [ "$elapsed_ms" -lt 1400 ]; then
+        note "FAIL  a touch on Allow within ${elapsed_ms} ms after the shade closed was taken"; FAILED=1
+    else
+        note "INFO  inconclusive: the touch came ${elapsed_ms} ms at most after the shade closed and was taken"
+    fi
+else
+    note "FAIL  5-question: the question for $SECOND is not on screen"; FAILED=1
+fi
+
+# ---- 6. Crashes
+note "---- 6. Crashes of microG during the run"
 adb logcat -d > "$REPORT/logcat.txt" 2>/dev/null
 adb logcat -d -b crash > "$REPORT/crash.txt" 2>/dev/null
 if grep -q "$GMS" "$REPORT/crash.txt"; then
