@@ -153,12 +153,14 @@ if question_shown 4-after-refusal; then note "INFO  the question came up at once
 note "---- 5. A touch right after the question comes back to the front"
 SECOND="com.example.spooftest.second"
 
-# early_touch <x> <y>: opens the notification shade over the question, closes it and touches at
-# once. Prints how many ms passed on the device from closing the shade to the end of the touch.
+# early_touch <x> <y>: puts the screen of another app over the question, takes it away and
+# touches shortly after, which is what an app that wants a touch to land on Allow would do.
+# Prints how many ms passed on the device from before the screen was taken away to the end of
+# the touch.
 early_touch() {
-    adb shell cmd statusbar expand-notifications
-    sleep 3
-    adb shell "s=\$(date +%s%N); cmd statusbar collapse; input tap $1 $2; e=\$(date +%s%N); echo \$(( (e - s) / 1000000 ))" | tr -d '\r' | tail -1
+    adb shell am start -W -n "$CLAIM/com.example.spooftest.MainActivity" >/dev/null 2>&1
+    sleep 4
+    adb shell "s=\$(date +%s%N); am force-stop $CLAIM; sleep 0.3; input tap $1 $2; e=\$(date +%s%N); echo \$(( (e - s) / 1000000 ))" | tr -d '\r' | tail -1
 }
 
 adb install -r "$DIR/claim-second.apk" >/dev/null
@@ -171,13 +173,13 @@ if question_shown 5-question && python3 "$UI" has "$REPORT/5-question.xml" "Pack
         && deny="$(python3 "$UI" button "$REPORT/5-question.xml" "Deny")"; then
     read -r allow_x allow_y allow_enabled <<< "$allow"
     read -r deny_x deny_y _ <<< "$deny"
-    note "INFO  Allow before the shade is opened: enabled=$allow_enabled"
+    note "INFO  Allow before another screen is put over the question: enabled=$allow_enabled"
 
     elapsed="$(early_touch "$allow_x" "$allow_y")"
-    sleep 1
+    sleep 2
     snap 5-after-early-allow
     if question_shown 5-after-early-allow; then
-        note "INFO  a touch on Allow that ended ${elapsed} ms after the shade closed did nothing"
+        note "INFO  a touch on Allow that ended ${elapsed} ms after the other screen was taken away did nothing"
         # The control: Deny has no delay, so the same early touch on it must be taken. Without
         # it, a touch that never reached the question would pass for a touch that was refused.
         elapsed_deny="$(early_touch "$deny_x" "$deny_y")"
@@ -190,9 +192,9 @@ if question_shown 5-question && python3 "$UI" has "$REPORT/5-question.xml" "Pack
         else
             note "INFO  inconclusive: the touch on Allow only ended after ${elapsed} ms"
         fi
-        check "second app is denied" "RESULT_DENIED" "$(probe "$SECOND")"
+        check "second app is not allowed by the early touch" "RESULT_DENIED" "$(probe "$SECOND")"
     elif [ "${elapsed:-9999}" -lt 1400 ]; then
-        note "FAIL  a touch on Allow that ended ${elapsed} ms after the shade closed was taken"; FAILED=1
+        note "FAIL  a touch on Allow that ended ${elapsed} ms after the other screen was taken away was taken"; FAILED=1
     else
         note "INFO  inconclusive: the touch on Allow only ended after ${elapsed} ms and was taken"
     fi
