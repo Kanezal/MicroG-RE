@@ -1,0 +1,80 @@
+name: "Emulator test of spoof approval"
+permissions: {}
+on:
+  push:
+    branches:
+      - "test/spoof-approval-emulator"
+
+jobs:
+  emulator:
+    name: "Android API ${{ matrix.api }}"
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      GRADLE_MICROG_VERSION_WITHOUT_GIT: 1
+
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [30, 33, 34]
+
+    steps:
+      - name: "Free disk space"
+        run: |
+          sudo rm -rf /opt/hostedtoolcache/CodeQL
+          sudo rm -rf /opt/hostedtoolcache/go
+          df -h
+
+      - name: "Checkout sources"
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: "Setup Java"
+        uses: actions/setup-java@v6.0.1
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: "Setup Gradle"
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: "Build microG"
+        run: |
+          # Maven Central turns requests down now and then
+          for attempt in 1 2 3 4; do
+            ./gradlew --no-daemon :play-services-core:assembleDefaultDebug -Pabi=x86_64 && exit 0
+            sleep $((attempt * 60))
+          done
+          exit 1
+
+      - name: "Build test apps"
+        run: bash .github/emulator-test/build_test_apps.sh
+
+      - name: "Enable KVM"
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: "Run on the emulator"
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: bash .github/emulator-test/run_test.sh
+
+      - name: "Show results"
+        if: always()
+        run: cat build/emulator-test/report/RESULTS.txt || true
+
+      - name: "Upload report"
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: emulator-report-api-${{ matrix.api }}
+          path: build/emulator-test/report
+          if-no-files-found: warn

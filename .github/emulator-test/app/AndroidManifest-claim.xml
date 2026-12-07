@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- An app that declares itself to be YouTube, the way a patched app does -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.example.spooftest">
+
+    <uses-sdk
+        android:minSdkVersion="26"
+        android:targetSdkVersion="34" />
+
+    <queries>
+        <package android:name="app.revanced.android.gms" />
+    </queries>
+
+    <application
+        android:hasCode="true"
+        android:label="Spoof Test">
+        <meta-data
+            android:name="app.revanced.android.gms.SPOOFED_PACKAGE_NAME"
+            android:value="com.google.android.youtube" />
+        <meta-data
+            android:name="app.revanced.android.gms.SPOOFED_PACKAGE_SIGNATURE"
+            android:value="24bb24c05e47e0aefa68a58a766179d9b613a600" />
+
+        <activity
+            android:name="com.example.spooftest.MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
